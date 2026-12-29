@@ -1,0 +1,22 @@
+{
+  "name": "qwen-image-2.1",
+  "description": "Example profile for a Qwen Image 2.1 API-format workflow.",
+  "workflow_format": "api",
+  "prompt_targets": [
+    { "class_type": "TextGenerateV2", "field": "prompt" },
+    { "class_type": "TextEncodeQwenImage21", "field": "prompt" },
+    { "class_type": "CLIPTextEncode", "field": "prompt" },
+    { "class_type": "ComfySwitchNode", "field": "on_false" }
+  ],
+  "seed_targets": [
+    { "class_type": "KSampler", "field": "seed" },
+    { "class_type": "TextGenerateV2", "field": "sampling_mode.seed" }
+  ],
+  "defaults": [
+    { "class_type": "TextEncodeQwenImage21", "field": "images", "value": {} }
+  ],
+  "output": {
+    "class_type": "SaveImageAdvanced",
+    "field": "images"
+  }
+}

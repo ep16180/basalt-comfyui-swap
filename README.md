@@ -1,46 +1,74 @@
-# ComfyUI + Basalt for OpenCode
+# ComfyUI Bridge
 
-OpenCode skill and local integration for running ComfyUI image generation while handing GPU ownership between Basalt and ComfyUI.
+A harness-neutral runtime for ComfyUI image generation with cooperative GPU ownership handoff. The project provides a shared Python core, a stdio MCP server, a portable skill, workflow profiles, and a thin OpenCode adapter.
 
-> **Status:** Documentation only; not published. The current handoff implementation is OpenCode-specific and Basalt-specific. Model-agnostic design is under evaluation.
+## Architecture
 
-## What it does
+- `core/comfyui_bridge.py` — environment-based runtime, locking, ComfyUI API access, workflow profiles, and inference-owner adapters.
+- `core/mcp_server.py` — stdio MCP server exposing `comfyui_status`, `comfyui_run`, `comfyui_history`, and `comfyui_restore`.
+- `skills/comfyui/SKILL.md` — portable agent instructions.
+- `adapters/opencode/` — thin OpenCode MCP configuration.
+- `opencode/plugins/comfyui-api.js` — optional OpenCode native-plugin adapter.
+- `examples/workflows/` — workflow profile examples; supply your own API-format workflow separately.
 
-The skill describes a safe image-generation workflow for OpenCode agents. The accompanying local implementation:
+The core does not read OpenCode configuration and does not require a particular coding harness. Basalt support is an optional adapter, not a requirement of the core.
 
-- Checks that ComfyUI is active before unloading Basalt.
-- Pauses and unloads Basalt without stopping its server process.
-- Submits the configured API-format ComfyUI workflow.
-- Waits for generation to complete.
-- Releases ComfyUI models and verifies VRAM recovery.
-- Wakes Basalt before returning control to the agent.
+## Configuration
 
-## Current files
+Set these environment variables in the process that runs the CLI or MCP server:
 
-- `SKILL.md` — agent instructions for using the workflow.
-- `README.md` — this overview.
-- `opencode/plugins/comfyui-api.js` — OpenCode plugin.
-- `opencode/scripts/comfyui_gpu_switch.py` — GPU handoff CLI.
-- `<home>/Downloads/<workflow>.json` — current API-format workflow.
+| Variable | Purpose |
+| --- | --- |
+| `COMFYUI_URL` | ComfyUI base URL, for example `http://<comfyui-host>:8188` |
+| `INFERENCE_OWNER` | `basalt` (default for compatibility), or `none` for ComfyUI-only use |
+| `INFERENCE_URL` | Inference-server base URL; `BASALT_URL` is accepted as a legacy fallback |
+| `INFERENCE_API_KEY` | Inference credential; `BASALT_API_KEY` is also accepted for compatibility |
+| `COMFYUI_WORKFLOW_PATH` | Path to an API-format ComfyUI workflow JSON file |
+| `COMFYUI_WORKFLOW_PROFILE` | Path to a workflow profile JSON file |
+| `COMFYUI_BRIDGE_STATE` | Optional state-file path; `COMFYUI_SWITCH_STATE` is accepted as a legacy fallback |
+| `COMFYUI_BRIDGE_LOCK` | Optional lock-file path; `COMFYUI_SWITCH_LOCK` is accepted as a legacy fallback |
+
+Do not commit credentials, local state, logs, or private workflow content.
 
 ## Usage
 
-1. Confirm ComfyUI is running and reachable at `http://<comfyui-host>:8188`.
-2. Call `comfyui_run` with an image `prompt` and optional `seed`.
-3. The synchronous run restores Basalt before returning.
-4. Use `comfyui_history` only when status or output metadata is needed. It is read-only.
-5. Retrieve and display the generated image from the history output metadata.
+### MCP
 
-If ComfyUI is offline, stop and report the precondition failure. Do not unload Basalt or start/stop either server implicitly.
+Register `core/mcp_server.py` as a stdio MCP server from the repository root, or use an absolute path to it. The server exposes:
+
+- `comfyui_status` — ownership, reachability, queue, and sanitized statistics.
+- `comfyui_run` — synchronous generation and inference-owner restoration; returns profile-mapped `outputs`.
+- `comfyui_history` — read-only execution status and output metadata; an optional `profile` adds `profile_outputs`.
+- `comfyui_restore` — restoration for non-waiting submissions only.
+
+### OpenCode
+
+Use `adapters/opencode/opencode.jsonc` as an MCP configuration example, adjusting `cwd` and the script path for your checkout. Alternatively, use the native plugin at `opencode/plugins/comfyui-api.js`.
+
+### CLI
+
+The compatibility command is `opencode/scripts/comfyui_gpu_switch.py`. It supports `status`, `to-comfyui`, `run-comfyui --wait`, `history`, and `restore` (with `to-basalt` retained as a legacy alias).
+
+## Workflow profiles
+
+A profile declares prompt targets, seed targets, default inputs, and output mappings. This keeps model-specific node knowledge out of the runtime. Synchronous runs include profile-mapped `outputs`; history calls with a `profile` include `profile_outputs`. See `examples/workflows/qwen-image-2.1.profile.json` for the format. The actual workflow and any custom nodes or models must be supplied and validated by the user.
 
 ## Safety
 
+- ComfyUI must already be active before the inference owner is unloaded.
+- Never stop or restart either server as part of the runtime or skill.
 - Basalt and ComfyUI share a GPU; do not run concurrent workloads.
-- Never stop or restart either server as part of the skill.
-- If ComfyUI becomes unreachable, do not blindly wake Basalt. Inspect actual GPU ownership and saved state first.
-- The lock and state file are cooperative and local to the Mac; direct ComfyUI clients can bypass them.
-- Never commit or include API keys, tokens, credentials, local state, or logs.
+- If ComfyUI becomes unreachable, do not blindly wake the inference owner. Inspect actual GPU ownership and saved state first.
+- The lock and state file are cooperative; direct clients can bypass them.
 
-## Model agnosticism
+## Harness support
 
-The skill interface is agent-independent within OpenCode. The current implementation is not model-agnostic: it explicitly manages Basalt and a Qwen Image workflow. Research is needed to determine whether root-level abstractions or harness-specific files are the better approach for a model-agnostic version.
+The OpenCode adapter is included as the first thin adapter. Other harnesses can use the same stdio MCP server and portable skill without maintaining separate runtime copies. Compatibility with additional harnesses should be verified individually and recorded in a support matrix.
+
+## Development
+
+Run the standard-library unit tests with:
+
+```sh
+python3 -m unittest discover -s tests -v
+```

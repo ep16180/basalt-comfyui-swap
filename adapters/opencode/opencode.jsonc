@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "comfyui": {
+        "type": "local",
+        "command": ["python3", "core/mcp_server.py"],
+        "cwd": "."
+      }
+    }
+  }
+}
