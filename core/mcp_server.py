@@ -112,7 +112,7 @@ def handle_message(message):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "comfyui-bridge", "version": "0.2.0"},
+                "serverInfo": {"name": "comfyui-bridge", "version": "0.3.0"},
             },
         }
     if method == "ping":

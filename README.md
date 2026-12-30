@@ -9,9 +9,24 @@ A harness-neutral runtime for ComfyUI image generation with cooperative GPU owne
 - `skills/comfyui/SKILL.md` — portable agent instructions.
 - `adapters/opencode/` — thin OpenCode MCP configuration.
 - `opencode/plugins/comfyui-api.js` — optional OpenCode native-plugin adapter.
-- `examples/workflows/` — workflow profile examples; supply your own API-format workflow separately.
+- `scripts/setup.py` — new-user file setup and optional OpenCode MCP registration.
+- `examples/workflows/` — starter workflow/profile and a Qwen profile example.
 
 The core does not read OpenCode configuration and does not require a particular coding harness. Basalt support is an optional adapter, not a requirement of the core.
+
+## Quick start for a new user
+
+1. Clone the repository and install Python 3.
+2. Install ComfyUI and a checkpoint in its `models/checkpoints` directory.
+3. Run the setup script with your checkpoint filename:
+
+```sh
+python3 scripts/setup.py --opencode --checkpoint-name your-model.safetensors
+```
+
+The script copies the starter workflow and profile to `~/.config/comfyui-bridge`, sets `INFERENCE_OWNER=none`, and registers the MCP server globally with OpenCode. It does not read or print credentials. Omit `--opencode` if you only want the local files.
+
+Start ComfyUI before generating images. If you do not need agent integration, you can skip the repository and use the ComfyUI UI directly.
 
 ## Configuration
 
@@ -51,7 +66,7 @@ The compatibility command is `opencode/scripts/comfyui_gpu_switch.py`. It suppor
 
 ## Workflow profiles
 
-A profile declares prompt targets, seed targets, default inputs, and output mappings. This keeps model-specific node knowledge out of the runtime. Synchronous runs include profile-mapped `outputs`; history calls with a `profile` include `profile_outputs`. See `examples/workflows/qwen-image-2.1.profile.json` for the format. The actual workflow and any custom nodes or models must be supplied and validated by the user.
+A profile declares prompt targets, seed targets, default inputs, and output mappings. This keeps model-specific node knowledge out of the runtime. Synchronous runs include profile-mapped `outputs`; history calls with a `profile` include `profile_outputs`. See `examples/workflows/starter.api.json` and `starter.profile.json` for a minimal standard-node starter, or `qwen-image-2.1.profile.json` for the Qwen format. Replace the starter's `model.safetensors` checkpoint name with a checkpoint installed in ComfyUI. Custom nodes and models must be supplied and validated by the user.
 
 ## Safety
 
