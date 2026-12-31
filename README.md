@@ -58,7 +58,16 @@ Register `core/mcp_server.py` as a stdio MCP server from the repository root, or
 
 ### OpenCode
 
-Use `adapters/opencode/opencode.jsonc` as an MCP configuration example, adjusting `cwd` and the script path for your checkout. Alternatively, use the native plugin at `opencode/plugins/comfyui-api.js`.
+Use `adapters/opencode/opencode.jsonc` as an MCP configuration example, adjusting `cwd` and the script path for your checkout. The command uses `adapters/opencode/mcp_server.py`, which loads the Basalt URL and credential from the existing OpenCode `provider.basalt` configuration without copying the credential into this repository.
+
+For the verified Mac mini to `powerspec` setup, merge the `comfyui` server from `adapters/opencode/powerspec.opencode.json` into `~/.config/opencode/opencode.json`. It uses:
+
+- ComfyUI: `http://100.107.55.37:8188`
+- Basalt: `http://100.107.55.37:8082/v1`
+- Workflow: `/Users/bananapi/Downloads/image_qwen_image_2_1_t2i.json`
+- The existing OpenCode state and lock files, so the MCP server and the older OpenCode plugin cannot independently change GPU ownership.
+
+The API key remains in the existing OpenCode provider settings; do not add it to the MCP environment or this repository. Alternatively, use the native plugin at `opencode/plugins/comfyui-api.js`.
 
 ### CLI
 
@@ -67,6 +76,12 @@ The compatibility command is `opencode/scripts/comfyui_gpu_switch.py`. It suppor
 ## Workflow profiles
 
 A profile declares prompt targets, seed targets, default inputs, and output mappings. This keeps model-specific node knowledge out of the runtime. Synchronous runs include profile-mapped `outputs`; history calls with a `profile` include `profile_outputs`. See `examples/workflows/starter.api.json` and `starter.profile.json` for a minimal standard-node starter, or `qwen-image-2.1.profile.json` for the Qwen format. Replace the starter's `model.safetensors` checkpoint name with a checkpoint installed in ComfyUI. Custom nodes and models must be supplied and validated by the user.
+
+#### FLUX.2 Klein 9B distilled
+
+`examples/workflows/flux2-klein-9b.profile.json` supports API-format FLUX.2 Klein workflows. Select it with `COMFYUI_WORKFLOW_PROFILE`, the MCP `profile` argument, or the CLI `--profile` option; the existing Qwen profile remains the default. The profile maps the prompt to `CLIPTextEncode.inputs.text`, the seed to `RandomNoise.inputs.noise_seed`, and output images to `SaveImage.inputs.images`. It also supplies the distilled defaults of 4 scheduler steps and CFG 1 when those fields are absent.
+
+Use an API-format workflow containing `LoadImage`, `UNETLoader`, `CLIPLoader` with `type` set to `flux2`, `VAELoader`, `Flux2Scheduler`, `ReferenceLatent`, `SamplerCustomAdvanced`, and `SaveImage`. Upload the source image to ComfyUI and set the `LoadImage` filename in the workflow. Install the diffusion model, text encoder, and VAE required by that workflow separately; do not commit private images, credentials, or workflow-specific content.
 
 ## Safety
 

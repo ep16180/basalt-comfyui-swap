@@ -500,11 +500,13 @@ def command_run_comfyui(prompt, seed, wait=False, profile_path=None):
             raise SwitchError(
                 "A ComfyUI handoff is already in progress; use status/history"
             )
+        # Validate the local workflow before changing GPU ownership. A missing
+        # or malformed profile must not leave Basalt paused without a submission.
+        workflow = workflow_for_prompt(prompt, seed, profile_path)
         # Revalidate actual ownership after any server restart.
         pause = owner.pause()
         state.update(owner="comfyui", inference_paused=True, prompt_id=None, phase="ready")
         save_state(state)
-        workflow = workflow_for_prompt(prompt, seed, profile_path)
         state.update(
             owner="comfyui", inference_paused=True, prompt_id=None, phase="submitting"
         )

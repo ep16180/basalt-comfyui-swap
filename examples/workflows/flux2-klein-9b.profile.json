@@ -1,0 +1,19 @@
+{
+  "name": "flux2-klein-9b-distilled",
+  "description": "Profile for a FLUX.2 Klein 9B distilled API-format image-edit workflow.",
+  "workflow_format": "api",
+  "prompt_targets": [
+    { "class_type": "CLIPTextEncode", "field": "text" }
+  ],
+  "seed_targets": [
+    { "class_type": "RandomNoise", "field": "noise_seed" }
+  ],
+  "defaults": [
+    { "class_type": "Flux2Scheduler", "field": "steps", "value": 4 },
+    { "class_type": "CFGGuider", "field": "cfg", "value": 1 }
+  ],
+  "output": {
+    "class_type": "SaveImage",
+    "field": "images"
+  }
+}

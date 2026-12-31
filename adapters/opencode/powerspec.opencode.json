@@ -1,0 +1,23 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "comfyui": {
+        "type": "local",
+        "command": [
+          "python3",
+          "/Users/bananapi/basalt-comfyui-swap/adapters/opencode/mcp_server.py"
+        ],
+        "environment": {
+          "COMFYUI_URL": "http://100.107.55.37:8188",
+          "INFERENCE_OWNER": "basalt",
+          "INFERENCE_URL": "http://100.107.55.37:8082/v1",
+          "COMFYUI_WORKFLOW_PATH": "/Users/bananapi/Downloads/image_qwen_image_2_1_t2i.json",
+          "COMFYUI_WORKFLOW_PROFILE": "/Users/bananapi/basalt-comfyui-swap/examples/workflows/qwen-image-2.1.profile.json",
+          "COMFYUI_BRIDGE_STATE": "/Users/bananapi/.local/state/opencode/comfyui-gpu-switch-state.json",
+          "COMFYUI_BRIDGE_LOCK": "/Users/bananapi/.local/state/opencode/comfyui-gpu-switch.lock"
+        }
+      }
+    }
+  }
+}

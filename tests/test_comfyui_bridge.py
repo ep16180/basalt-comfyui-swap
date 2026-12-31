@@ -76,6 +76,33 @@ class WorkflowProfileTests(unittest.TestCase):
                 result = bridge.extract_outputs(history, "abc")
         self.assertEqual(result, {"2": 42})
 
+    def test_flux2_profile_updates_text_seed_defaults_and_output(self):
+        workflow = {
+            "1": {"class_type": "CLIPTextEncode", "inputs": {"text": "old"}},
+            "2": {"class_type": "RandomNoise", "inputs": {"noise_seed": 1}},
+            "3": {
+                "class_type": "Flux2Scheduler",
+                "inputs": {"width": 1024, "height": 1024},
+            },
+            "4": {"class_type": "CFGGuider", "inputs": {}},
+            "5": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
+        }
+        profile_path = ROOT / "examples/workflows/flux2-klein-9b.profile.json"
+        with tempfile.TemporaryDirectory() as directory:
+            workflow_path = Path(directory) / "workflow.json"
+            workflow_path.write_text(json.dumps(workflow))
+            with patch.object(bridge, "WORKFLOW_PATH", workflow_path), patch.object(
+                bridge, "WORKFLOW_PROFILE_PATH", profile_path
+            ):
+                result = bridge.workflow_for_prompt("new prompt", 42)
+                history = {"abc": {"outputs": {"5": {"images": ["image.png"]}}}}
+                outputs = bridge.extract_outputs(history, "abc")
+        self.assertEqual(result["1"]["inputs"]["text"], "new prompt")
+        self.assertEqual(result["2"]["inputs"]["noise_seed"], 42)
+        self.assertEqual(result["3"]["inputs"]["steps"], 4)
+        self.assertEqual(result["4"]["inputs"]["cfg"], 1)
+        self.assertEqual(outputs, {"5": ["image.png"]})
+
     def test_state_migration_uses_generic_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "state.json"
@@ -136,6 +163,19 @@ class ConfigurationTests(unittest.TestCase):
 
 
 class OwnerPreconditionTests(unittest.TestCase):
+    def test_invalid_workflow_prevents_pause(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.json"
+            lock_path = Path(directory) / "lock"
+            with patch.object(bridge, "STATE_PATH", state_path), patch.object(
+                bridge, "LOCK_PATH", lock_path
+            ), patch.object(
+                bridge, "workflow_for_prompt", side_effect=bridge.SwitchError("bad workflow")
+            ), patch.object(bridge.owner, "pause") as pause:
+                with self.assertRaises(bridge.SwitchError):
+                    bridge.command_run_comfyui("prompt", None)
+            pause.assert_not_called()
+
     def test_offline_comfyui_prevents_pause(self):
         calls = []
 

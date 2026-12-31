@@ -4,7 +4,7 @@
     "servers": {
       "comfyui": {
         "type": "local",
-        "command": ["python3", "core/mcp_server.py"],
+        "command": ["python3", "adapters/opencode/mcp_server.py"],
         "cwd": "."
       }
     }
