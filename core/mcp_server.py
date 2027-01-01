@@ -23,11 +23,11 @@ TOOLS = [
     },
     {
         "name": "comfyui_run",
-        "description": "Generate an image with a ComfyUI workflow and restore the inference owner before returning.",
+        "description": "Generate an image or video with a ComfyUI workflow and restore the inference owner before returning.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "description": "Image prompt."},
+                "prompt": {"type": "string", "description": "Image or video prompt."},
                 "seed": {"type": "integer", "minimum": 0, "description": "Optional seed."},
                 "profile": {"type": "string", "description": "Optional workflow profile path."},
             },

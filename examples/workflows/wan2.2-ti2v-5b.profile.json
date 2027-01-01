@@ -1,0 +1,28 @@
+{
+  "name": "wan2.2-ti2v-5b",
+  "description": "Profile for the tested Wan2.2 TI2V 5B API-format video workflow. It preserves both SaveVideo images and animated outputs, including any metadata present in the image descriptors.",
+  "workflow_format": "api",
+  "prompt_targets": [
+    { "node_id": "6", "class_type": "CLIPTextEncode", "field": "text" }
+  ],
+  "seed_targets": [
+    { "class_type": "KSampler", "field": "seed" }
+  ],
+  "defaults": [
+    { "class_type": "Wan22ImageToVideoLatent", "field": "width", "value": 832 },
+    { "class_type": "Wan22ImageToVideoLatent", "field": "height", "value": 480 },
+    { "class_type": "Wan22ImageToVideoLatent", "field": "length", "value": 121 },
+    { "class_type": "Wan22ImageToVideoLatent", "field": "batch_size", "value": 1 },
+    { "class_type": "ModelSamplingSD3", "field": "shift", "value": 8 },
+    { "class_type": "KSampler", "field": "steps", "value": 20 },
+    { "class_type": "KSampler", "field": "cfg", "value": 5 },
+    { "class_type": "KSampler", "field": "sampler_name", "value": "uni_pc" },
+    { "class_type": "KSampler", "field": "scheduler", "value": "simple" },
+    { "class_type": "KSampler", "field": "denoise", "value": 1 },
+    { "class_type": "CreateVideo", "field": "fps", "value": 24 }
+  ],
+  "output": {
+    "class_type": "SaveVideo",
+    "fields": ["images", "animated"]
+  }
+}

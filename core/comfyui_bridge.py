@@ -370,14 +370,35 @@ def extract_outputs(history, prompt_id, profile_path=None):
     if not target:
         return outputs
     workflow = read_json(WORKFLOW_PATH, "ComfyUI workflow")
-    field = target.get("field")
-    if not field:
-        raise SwitchError("Workflow profile output target is missing 'field'")
+    field_names = target.get("fields")
+    multiple_fields = field_names is not None
+    if multiple_fields:
+        if target.get("field"):
+            raise SwitchError(
+                "Workflow profile output cannot specify both 'field' and 'fields'"
+            )
+        if (
+            not isinstance(field_names, list)
+            or not field_names
+            or any(not isinstance(name, str) or not name for name in field_names)
+        ):
+            raise SwitchError(
+                "Workflow profile output 'fields' must be a non-empty list of strings"
+            )
+    else:
+        field = target.get("field")
+        if not field:
+            raise SwitchError("Workflow profile output target is missing 'field'")
+        field_names = [field]
     result = {}
     for node_id, _ in matching_nodes(workflow, target):
         node_output = outputs.get(node_id)
-        if isinstance(node_output, dict) and field in node_output:
-            result[node_id] = node_output[field]
+        if isinstance(node_output, dict):
+            selected = {
+                name: node_output[name] for name in field_names if name in node_output
+            }
+            if selected:
+                result[node_id] = selected if multiple_fields else selected[field_names[0]]
     return result
 
 

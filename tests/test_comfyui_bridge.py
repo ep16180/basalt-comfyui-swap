@@ -103,6 +103,69 @@ class WorkflowProfileTests(unittest.TestCase):
         self.assertEqual(result["4"]["inputs"]["cfg"], 1)
         self.assertEqual(outputs, {"5": ["image.png"]})
 
+    def test_wan_video_profile_updates_prompt_seed_defaults_and_output(self):
+        workflow = json.loads(
+            (ROOT / "examples/workflows/wan2.2-ti2v-5b.api.json").read_text()
+        )
+        profile_path = ROOT / "examples/workflows/wan2.2-ti2v-5b.profile.json"
+        for node in workflow.values():
+            for value in node["inputs"].values():
+                if (
+                    isinstance(value, list)
+                    and len(value) == 2
+                    and isinstance(value[0], str)
+                ):
+                    self.assertIn(value[0], workflow)
+
+        workflow["6"]["inputs"]["text"] = "old"
+        workflow["7"]["inputs"]["text"] = "keep negative"
+        workflow["3"]["inputs"]["seed"] = 1
+        for field in ("width", "height", "length", "batch_size"):
+            workflow["55"]["inputs"].pop(field)
+        for field in ("steps", "cfg", "sampler_name", "scheduler", "denoise"):
+            workflow["3"]["inputs"].pop(field)
+        workflow["48"]["inputs"].pop("shift")
+        workflow["57"]["inputs"].pop("fps")
+
+        prompt_id = "28e0ef34-da2d-4cd2-ae5f-5b89b4df3fcb"
+        history = json.loads(
+            (ROOT / "tests/fixtures/wan_video_history.json").read_text()
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            temporary_workflow = Path(directory) / "workflow.json"
+            temporary_workflow.write_text(json.dumps(workflow))
+            with patch.object(bridge, "WORKFLOW_PATH", temporary_workflow), patch.object(
+                bridge, "WORKFLOW_PROFILE_PATH", profile_path
+            ):
+                result = bridge.workflow_for_prompt("new monkey prompt", 123)
+                outputs = bridge.extract_outputs(history, prompt_id)
+
+        self.assertEqual(result["6"]["inputs"]["text"], "new monkey prompt")
+        self.assertEqual(result["7"]["inputs"]["text"], "keep negative")
+        self.assertEqual(result["3"]["inputs"]["seed"], 123)
+        self.assertEqual(result["55"]["inputs"]["width"], 832)
+        self.assertEqual(result["55"]["inputs"]["height"], 480)
+        self.assertEqual(result["55"]["inputs"]["length"], 121)
+        self.assertEqual(result["55"]["inputs"]["batch_size"], 1)
+        self.assertEqual(result["3"]["inputs"]["steps"], 20)
+        self.assertEqual(result["3"]["inputs"]["cfg"], 5)
+        self.assertEqual(result["3"]["inputs"]["sampler_name"], "uni_pc")
+        self.assertEqual(result["3"]["inputs"]["scheduler"], "simple")
+        self.assertEqual(result["3"]["inputs"]["denoise"], 1)
+        self.assertEqual(result["48"]["inputs"]["shift"], 8)
+        self.assertEqual(result["57"]["inputs"]["fps"], 24)
+        video_output = history[prompt_id]["outputs"]["58"]
+        self.assertEqual(
+            outputs,
+            {
+                "58": {
+                    "images": video_output["images"],
+                    "animated": video_output["animated"],
+                }
+            },
+        )
+        self.assertEqual(outputs["58"]["images"][0]["metadata"]["frame_count"], 121)
+
     def test_state_migration_uses_generic_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "state.json"

@@ -102,13 +102,13 @@ export default Plugin.define({
       editor.add({
         name: "run",
         description:
-          "For ComfyUI image generation only; do not use for code-generated SVG/canvas images. Pauses the inference owner, submits the configured API-format workflow with the image prompt, waits for completion, releases ComfyUI models, and wakes the inference owner before returning the prompt_id, result, and profile-mapped outputs.",
+          "For ComfyUI image or video generation; do not use for code-generated SVG/canvas images. Pauses the inference owner, submits the configured API-format workflow with the image or video prompt, waits for completion, releases ComfyUI models, and wakes the inference owner before returning the prompt_id, result, and profile-mapped outputs.",
         input: {
           type: "object",
           properties: {
             prompt: {
               type: "string",
-              description: "Description of the image to generate.",
+              description: "Description of the image or video to generate.",
             },
             seed: {
               type: "integer",

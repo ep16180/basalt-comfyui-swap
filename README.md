@@ -1,6 +1,6 @@
 # ComfyUI Bridge
 
-A harness-neutral runtime for ComfyUI image generation with cooperative GPU ownership handoff. The project provides a shared Python core, a stdio MCP server, a portable skill, workflow profiles, and a thin OpenCode adapter.
+A harness-neutral runtime for ComfyUI image and video generation with cooperative GPU ownership handoff. The project provides a shared Python core, a stdio MCP server, a portable skill, workflow profiles, and a thin OpenCode adapter.
 
 ## Architecture
 
@@ -10,7 +10,7 @@ A harness-neutral runtime for ComfyUI image generation with cooperative GPU owne
 - `adapters/opencode/` — thin OpenCode MCP configuration.
 - `opencode/plugins/comfyui-api.js` — optional OpenCode native-plugin adapter.
 - `scripts/setup.py` — new-user file setup and optional OpenCode MCP registration.
-- `examples/workflows/` — starter workflow/profile and a Qwen profile example.
+- `examples/workflows/` — starter, Qwen, FLUX.2, and Wan2.2 workflow/profile examples.
 
 The core does not read OpenCode configuration and does not require a particular coding harness. Basalt support is an optional adapter, not a requirement of the core.
 
@@ -26,7 +26,7 @@ python3 scripts/setup.py --opencode --checkpoint-name your-model.safetensors
 
 The script copies the starter workflow and profile to `~/.config/comfyui-bridge`, sets `INFERENCE_OWNER=none`, and registers the MCP server globally with OpenCode. It does not read or print credentials. Omit `--opencode` if you only want the local files.
 
-Start ComfyUI before generating images. If you do not need agent integration, you can skip the repository and use the ComfyUI UI directly.
+Start ComfyUI before generating images or videos. If you do not need agent integration, you can skip the repository and use the ComfyUI UI directly.
 
 ## Configuration
 
@@ -75,13 +75,19 @@ The compatibility command is `opencode/scripts/comfyui_gpu_switch.py`. It suppor
 
 ## Workflow profiles
 
-A profile declares prompt targets, seed targets, default inputs, and output mappings. This keeps model-specific node knowledge out of the runtime. Synchronous runs include profile-mapped `outputs`; history calls with a `profile` include `profile_outputs`. See `examples/workflows/starter.api.json` and `starter.profile.json` for a minimal standard-node starter, or `qwen-image-2.1.profile.json` for the Qwen format. Replace the starter's `model.safetensors` checkpoint name with a checkpoint installed in ComfyUI. Custom nodes and models must be supplied and validated by the user.
+A profile declares prompt targets, seed targets, default inputs, and output mappings. Output targets can use `field` for one value or `fields` for multiple values. This keeps model-specific node knowledge out of the runtime. Synchronous runs include profile-mapped `outputs`; history calls with a `profile` include `profile_outputs`. See `examples/workflows/starter.api.json` and `starter.profile.json` for a minimal standard-node starter, or `qwen-image-2.1.profile.json` for the Qwen format. Replace the starter's `model.safetensors` checkpoint name with a checkpoint installed in ComfyUI. Custom nodes and models must be supplied and validated by the user.
 
 #### FLUX.2 Klein 9B distilled
 
 `examples/workflows/flux2-klein-9b.profile.json` supports API-format FLUX.2 Klein workflows. Select it with `COMFYUI_WORKFLOW_PROFILE`, the MCP `profile` argument, or the CLI `--profile` option; the existing Qwen profile remains the default. The profile maps the prompt to `CLIPTextEncode.inputs.text`, the seed to `RandomNoise.inputs.noise_seed`, and output images to `SaveImage.inputs.images`. It also supplies the distilled defaults of 4 scheduler steps and CFG 1 when those fields are absent.
 
 Use an API-format workflow containing `LoadImage`, `UNETLoader`, `CLIPLoader` with `type` set to `flux2`, `VAELoader`, `Flux2Scheduler`, `ReferenceLatent`, `SamplerCustomAdvanced`, and `SaveImage`. Upload the source image to ComfyUI and set the `LoadImage` filename in the workflow. Install the diffusion model, text encoder, and VAE required by that workflow separately; do not commit private images, credentials, or workflow-specific content.
+
+#### Wan2.2 TI2V 5B video
+
+`examples/workflows/wan2.2-ti2v-5b.api.json` is the tested API-format text-to-video workflow. `examples/workflows/wan2.2-ti2v-5b.profile.json` maps the positive prompt (node `6`), the `KSampler` seed, tested defaults, and both `SaveVideo` output fields: `images` and `animated`. This preserves file descriptors and animation status; any metadata present in an `images` descriptor is retained, but metadata availability depends on the ComfyUI version.
+
+The tested settings are **832×480**, **121 frames at 24 fps** (about 5 seconds), **20 steps**, **CFG 5**, `uni_pc` with the `simple` scheduler, and ModelSamplingSD3 shift **8**. Install `wan2.2_ti2v_5B_fp16.safetensors` in `models/diffusion_models`, `wan2.2_vae.safetensors` in `models/vae`, and `umt5_xxl_fp8_e4m3fn_scaled.safetensors` in `models/text_encoders`. The workflow requires `Wan22ImageToVideoLatent`, `CreateVideo`, `SaveVideo`, and the related core nodes. For image-to-video, add a `LoadImage` node and connect its `IMAGE` output to `Wan22ImageToVideoLatent.inputs.start_image`. If your workflow uses different node IDs, update the profile's prompt-target `node_id`.
 
 ## Safety
 

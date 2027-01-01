@@ -1,0 +1,24 @@
+{
+  "28e0ef34-da2d-4cd2-ae5f-5b89b4df3fcb": {
+    "outputs": {
+      "58": {
+        "images": [
+          {
+            "filename": "monkey_swinging_00001_.mp4",
+            "subfolder": "wan22",
+            "type": "output",
+            "metadata": {
+              "kind": "video",
+              "width": 832,
+              "height": 480,
+              "duration": 5.041666666666667,
+              "fps": 24.0,
+              "frame_count": 121
+            }
+          }
+        ],
+        "animated": [true]
+      }
+    }
+  }
+}
