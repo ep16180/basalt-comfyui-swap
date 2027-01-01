@@ -1,0 +1,21 @@
+{
+  "name": "supir-5k",
+  "description": "SUPIR 2x followed by deterministic Lanczos resampling to 5K UHD (5120x2880), avoiding direct 5K SUPIR tile seams.",
+  "workflow_format": "api",
+  "prompt_targets": [
+    { "node_id": "2", "field": "a_prompt" }
+  ],
+  "seed_targets": [
+    { "node_id": "2", "field": "seed" }
+  ],
+  "defaults": [
+    { "node_id": "2", "field": "use_tiled_sampling", "value": true },
+    { "node_id": "2", "field": "sampler_tile_size", "value": 1024 },
+    { "node_id": "2", "field": "sampler_tile_stride", "value": 512 },
+    { "node_id": "2", "field": "fp8_unet", "value": true }
+  ],
+  "output": {
+    "node_id": "4",
+    "field": "images"
+  }
+}

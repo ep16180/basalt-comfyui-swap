@@ -17,7 +17,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from urllib import error, request
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 def env_or(*names, default):
     for name in names:
@@ -327,20 +327,19 @@ def matching_nodes(workflow, target):
         yield node_id, node
 
 
-def workflow_for_prompt(prompt, seed, profile_path=None):
-    workflow = read_json(WORKFLOW_PATH, "ComfyUI workflow")
-    profile = read_json(profile_path or WORKFLOW_PROFILE_PATH, "workflow profile")
-    for target in profile.get("prompt_targets", []):
-        field = target.get("field")
-        if not field:
-            raise SwitchError("Workflow profile prompt target is missing 'field'")
-        for _, node in matching_nodes(workflow, target):
-            inputs = node["inputs"]
-            if target.get("only_if_string", True) and not isinstance(
-                inputs.get(field), str
-            ):
-                continue
-            inputs[field] = prompt
+def apply_profile(workflow, profile, prompt=None, seed=None):
+    if prompt is not None:
+        for target in profile.get("prompt_targets", []):
+            field = target.get("field")
+            if not field:
+                raise SwitchError("Workflow profile prompt target is missing 'field'")
+            for _, node in matching_nodes(workflow, target):
+                inputs = node["inputs"]
+                if target.get("only_if_string", True) and not isinstance(
+                    inputs.get(field), str
+                ):
+                    continue
+                inputs[field] = prompt
     if seed is not None:
         for target in profile.get("seed_targets", []):
             field = target.get("field")
@@ -362,14 +361,20 @@ def workflow_for_prompt(prompt, seed, profile_path=None):
     return workflow
 
 
-def extract_outputs(history, prompt_id, profile_path=None):
+def workflow_for_prompt(prompt, seed, profile_path=None):
+    workflow = read_json(WORKFLOW_PATH, "ComfyUI workflow")
+    profile = read_json(profile_path or WORKFLOW_PROFILE_PATH, "workflow profile")
+    return apply_profile(workflow, profile, prompt, seed)
+
+
+def extract_outputs(history, prompt_id, profile_path=None, workflow_path=None):
     profile = read_json(profile_path or WORKFLOW_PROFILE_PATH, "workflow profile")
     entry = history.get(prompt_id) or {}
     outputs = entry.get("outputs") or {}
     target = profile.get("output")
     if not target:
         return outputs
-    workflow = read_json(WORKFLOW_PATH, "ComfyUI workflow")
+    workflow = read_json(workflow_path or WORKFLOW_PATH, "ComfyUI workflow")
     field_names = target.get("fields")
     multiple_fields = field_names is not None
     if multiple_fields:
@@ -461,8 +466,10 @@ def command_to_comfyui():
         return result_with_state(state, pause=pause)
 
 
-def wait_for_prompt(prompt_id):
-    deadline = time.monotonic() + GENERATION_TIMEOUT_SECONDS
+def wait_for_prompt(prompt_id, timeout_seconds=None):
+    if timeout_seconds is None:
+        timeout_seconds = GENERATION_TIMEOUT_SECONDS
+    deadline = time.monotonic() + timeout_seconds
     last_status = {}
     while True:
         history = comfy(f"/history/{quote(prompt_id, safe='')}")
@@ -476,6 +483,58 @@ def wait_for_prompt(prompt_id):
                 f"{last_status}. The inference owner remains paused."
             )
         time.sleep(POLL_SECONDS)
+
+
+def prompt_error(status):
+    errors = [
+        message[1].get("exception_message", "unknown error")
+        for message in status.get("messages", [])
+        if message[0] == "execution_error"
+    ]
+    return "; ".join(errors or ["unknown error"])
+
+
+def download_outputs(history, prompt_id, output_dir):
+    entry = history.get(prompt_id) or {}
+    destination_dir = Path(output_dir)
+    destination_dir.mkdir(parents=True, exist_ok=True)
+    files = []
+    for node_id, output in (entry.get("outputs") or {}).items():
+        if not isinstance(output, dict):
+            continue
+        for descriptor in output.get("images", []):
+            if not isinstance(descriptor, dict) or not descriptor.get("filename"):
+                continue
+            filename = descriptor["filename"]
+            subfolder = descriptor.get("subfolder", "")
+            output_type = descriptor.get("type", "output")
+            query = urlencode(
+                {
+                    "filename": filename,
+                    "subfolder": subfolder,
+                    "type": output_type,
+                }
+            )
+            try:
+                with request.urlopen(
+                    f"{COMFYUI_URL}/view?{query}", timeout=60
+                ) as response:
+                    data = response.read()
+            except (error.URLError, TimeoutError, OSError) as exc:
+                raise SwitchError(f"Cannot download ComfyUI output {filename}: {exc}") from exc
+            destination = destination_dir / Path(filename).name
+            destination.write_bytes(data)
+            files.append(
+                {
+                    "node_id": node_id,
+                    "path": str(destination),
+                    "filename": filename,
+                    "subfolder": subfolder,
+                    "type": output_type,
+                    "bytes": len(data),
+                }
+            )
+    return files
 
 
 def restore_inference_owner(state, prompt_id):
@@ -555,6 +614,108 @@ def command_run_comfyui(prompt, seed, wait=False, profile_path=None):
         return result_with_state(state, pause=pause, submission=submission)
 
 
+def command_run_workflow(
+    workflow_path,
+    profile_path=None,
+    seed=None,
+    output_dir=None,
+    timeout_seconds=None,
+):
+    """Run an API workflow end-to-end without requiring an LLM during handoff."""
+    workflow = read_json(workflow_path, "ComfyUI workflow")
+    profile = read_json(profile_path, "workflow profile") if profile_path else None
+    if profile is not None:
+        workflow = apply_profile(workflow, profile, prompt=None, seed=seed)
+
+    paused = False
+    prompt_id = None
+    pause = None
+    try:
+        with locked():
+            state = load_state()
+            if (
+                state.get("owner") == "comfyui"
+                and state.get("inference_paused")
+                and state.get("phase") in ("running", "submitting", "freeing", "unknown")
+            ):
+                raise SwitchError("A ComfyUI handoff is already in progress")
+            pause = owner.pause()
+            paused = True
+            state.update(
+                owner="comfyui",
+                inference_paused=True,
+                prompt_id=None,
+                phase="submitting",
+            )
+            save_state(state)
+            submission = comfy("/prompt", "POST", {"prompt": workflow})
+            if not isinstance(submission, dict) or not submission.get("prompt_id"):
+                state["phase"] = "unknown"
+                save_state(state)
+                raise SwitchError(
+                    "ComfyUI /prompt did not return a prompt_id; inspect the queue"
+                )
+            prompt_id = submission["prompt_id"]
+            state.update(prompt_id=prompt_id, phase="running")
+            save_state(state)
+
+        status = wait_for_prompt(prompt_id, timeout_seconds)
+        if status.get("status_str") == "error":
+            raise SwitchError(f"ComfyUI prompt failed: {prompt_error(status)}")
+        with locked():
+            state = load_state()
+            restored = restore_inference_owner(state, prompt_id)
+        paused = False
+    except Exception as exc:
+        recovery_error = None
+        if paused:
+            try:
+                with locked():
+                    state = load_state()
+                    restore_inference_owner(state, prompt_id)
+                paused = False
+            except Exception as first_recovery_error:
+                recovery_error = str(first_recovery_error)
+                if prompt_id:
+                    try:
+                        comfy("/interrupt", "POST", {})
+                        deadline = time.monotonic() + 60
+                        while time.monotonic() < deadline:
+                            queue = comfy("/queue")
+                            if not queue_active(queue):
+                                break
+                            time.sleep(POLL_SECONDS)
+                        with locked():
+                            state = load_state()
+                            restore_inference_owner(state, prompt_id)
+                        paused = False
+                        recovery_error = None
+                    except Exception as second_recovery_error:
+                        recovery_error += (
+                            f"; interrupt recovery failed: {second_recovery_error}"
+                        )
+        message = str(exc)
+        if recovery_error:
+            message += f"; recovery also failed: {recovery_error}"
+        raise SwitchError(message) from exc
+
+    history = comfy(f"/history/{quote(prompt_id, safe='')}")
+    if profile_path:
+        outputs = extract_outputs(history, prompt_id, profile_path, workflow_path)
+    else:
+        outputs = (history.get(prompt_id) or {}).get("outputs") or {}
+    files = download_outputs(history, prompt_id, output_dir) if output_dir else []
+    return result_with_state(
+        restored,
+        prompt_id=prompt_id,
+        pause=pause,
+        submission=submission,
+        status=status,
+        outputs=outputs,
+        files=files,
+    )
+
+
 def command_restore(prompt_id):
     with locked():
         return restore_inference_owner(load_state(), prompt_id)
@@ -573,6 +734,12 @@ def main():
     run_parser.add_argument("--seed", type=int)
     run_parser.add_argument("--wait", action="store_true")
     run_parser.add_argument("--profile")
+    workflow_parser = commands.add_parser("run-workflow")
+    workflow_parser.add_argument("--workflow", required=True)
+    workflow_parser.add_argument("--profile")
+    workflow_parser.add_argument("--seed", type=int)
+    workflow_parser.add_argument("--output-dir")
+    workflow_parser.add_argument("--timeout", type=int)
     restore_parser = commands.add_parser("restore")
     restore_parser.add_argument("--prompt-id")
     legacy_parser = commands.add_parser("to-basalt")
@@ -588,6 +755,14 @@ def main():
         elif args.command == "run-comfyui":
             result = command_run_comfyui(
                 args.prompt, args.seed, wait=args.wait, profile_path=args.profile
+            )
+        elif args.command == "run-workflow":
+            result = command_run_workflow(
+                args.workflow,
+                profile_path=args.profile,
+                seed=args.seed,
+                output_dir=args.output_dir,
+                timeout_seconds=args.timeout,
             )
         else:
             result = command_restore(args.prompt_id)

@@ -1,0 +1,53 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "01.jpg"
+    }
+  },
+  "2": {
+    "class_type": "SUPIR_Upscale",
+    "inputs": {
+      "supir_model": "SUPIR-v0Q_fp16.safetensors",
+      "sdxl_model": "sd_xl_base_1.0.safetensors",
+      "image": ["1", 0],
+      "seed": 123,
+      "resize_method": "lanczos",
+      "scale_by": 2.0,
+      "steps": 30,
+      "restoration_scale": -1.0,
+      "cfg_scale": 4.0,
+      "a_prompt": "high quality, detailed",
+      "n_prompt": "bad quality, blurry, messy",
+      "s_churn": 5,
+      "s_noise": 1.003,
+      "control_scale": 1.0,
+      "cfg_scale_start": 4.0,
+      "control_scale_start": 0.0,
+      "color_fix_type": "Wavelet",
+      "keep_model_loaded": false,
+      "use_tiled_vae": true,
+      "encoder_tile_size_pixels": 512,
+      "decoder_tile_size_latent": 64,
+      "use_tiled_sampling": true,
+      "sampler_tile_size": 1024,
+      "sampler_tile_stride": 512,
+      "fp8_unet": true
+    }
+  },
+  "3": {
+    "class_type": "ImageScaleBy",
+    "inputs": {
+      "image": ["2", 0],
+      "upscale_method": "lanczos",
+      "scale_by": 1.6326530612244898
+    }
+  },
+  "4": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["3", 0],
+      "filename_prefix": "sunset_supir_5k"
+    }
+  }
+}

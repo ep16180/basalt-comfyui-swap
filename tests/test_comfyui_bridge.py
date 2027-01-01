@@ -289,5 +289,145 @@ class McpTests(unittest.TestCase):
         self.assertEqual(result, {"id": {}})
 
 
+class SupirWorkflowTests(unittest.TestCase):
+    def test_supir_5k_hybrid_avoids_direct_5k_tiling(self):
+        workflow = json.loads(
+            (ROOT / "examples/workflows/supir-5k.api.json").read_text()
+        )
+        profile = json.loads(
+            (ROOT / "examples/workflows/supir-5k.profile.json").read_text()
+        )
+        result = bridge.apply_profile(workflow, profile, prompt="test", seed=456)
+        inputs = result["2"]["inputs"]
+        self.assertEqual(inputs["scale_by"], 2.0)
+        self.assertEqual(inputs["seed"], 456)
+        self.assertEqual(inputs["a_prompt"], "test")
+        self.assertGreaterEqual(inputs["encoder_tile_size_pixels"], 512)
+        self.assertGreaterEqual(inputs["decoder_tile_size_latent"], 64)
+        self.assertGreaterEqual(inputs["sampler_tile_size"], 1024)
+        self.assertGreaterEqual(inputs["sampler_tile_stride"], 512)
+        self.assertEqual(result["3"]["class_type"], "ImageScaleBy")
+        self.assertAlmostEqual(result["3"]["inputs"]["scale_by"], 5120 / 3136)
+        self.assertEqual(result["4"]["inputs"]["images"], ["3", 0])
+        self.assertEqual(profile["output"]["node_id"], "4")
+        for node in result.values():
+            for value in node["inputs"].values():
+                if (
+                    isinstance(value, list)
+                    and len(value) == 2
+                    and isinstance(value[0], str)
+                ):
+                    self.assertIn(value[0], result)
+
+    def test_run_workflow_restores_and_downloads_output(self):
+        workflow = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": "01.jpg"}},
+            "2": {
+                "class_type": "SUPIR_Upscale",
+                "inputs": {"image": ["1", 0], "seed": 1},
+            },
+            "3": {
+                "class_type": "SaveImage",
+                "inputs": {"images": ["2", 0]},
+            },
+        }
+        profile = {
+            "seed_targets": [{"node_id": "2", "field": "seed"}],
+            "output": {"node_id": "3", "field": "images"},
+        }
+        history = {
+            "abc": {
+                "outputs": {
+                    "3": {
+                        "images": [
+                            {
+                                "filename": "out.png",
+                                "subfolder": "",
+                                "type": "output",
+                            }
+                        ]
+                    }
+                },
+                "status": {"status_str": "success", "completed": True},
+            }
+        }
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b"image-data"
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow_path = root / "workflow.json"
+            profile_path = root / "profile.json"
+            workflow_path.write_text(json.dumps(workflow))
+            profile_path.write_text(json.dumps(profile))
+
+            def comfy(path, method="GET", payload=None):
+                if path == "/prompt":
+                    return {"prompt_id": "abc"}
+                if path == "/history/abc":
+                    return history
+                raise AssertionError(path)
+
+            with patch.object(bridge, "STATE_PATH", root / "state.json"), patch.object(
+                bridge, "LOCK_PATH", root / "lock"
+            ), patch.object(bridge.owner, "pause", return_value={"status": "paused"}), patch.object(
+                bridge, "comfy", side_effect=comfy
+            ), patch.object(
+                bridge, "wait_for_prompt", return_value={"status_str": "success"}
+            ), patch.object(
+                bridge,
+                "restore_inference_owner",
+                return_value={"owner": "inference", "inference_paused": False},
+            ), patch.object(
+                bridge.request, "urlopen", return_value=Response()
+            ):
+                result = bridge.command_run_workflow(
+                    workflow_path,
+                    profile_path=profile_path,
+                    seed=42,
+                    output_dir=root / "outputs",
+                    timeout_seconds=1,
+                )
+
+            self.assertEqual(result["prompt_id"], "abc")
+            self.assertEqual(result["submission"]["prompt_id"], "abc")
+            self.assertEqual(result["outputs"]["3"][0]["filename"], "out.png")
+            self.assertEqual((root / "outputs/out.png").read_bytes(), b"image-data")
+            self.assertEqual(result["files"][0]["bytes"], len(b"image-data"))
+
+    def test_run_workflow_reports_error_after_restore(self):
+        workflow = {"1": {"class_type": "SaveImage", "inputs": {}}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow_path = root / "workflow.json"
+            workflow_path.write_text(json.dumps(workflow))
+            status = {
+                "status_str": "error",
+                "messages": [
+                    ["execution_error", {"exception_message": "boom"}]
+                ],
+            }
+            with patch.object(bridge, "STATE_PATH", root / "state.json"), patch.object(
+                bridge, "LOCK_PATH", root / "lock"
+            ), patch.object(bridge.owner, "pause", return_value={"status": "paused"}), patch.object(
+                bridge, "comfy", return_value={"prompt_id": "abc"}
+            ), patch.object(
+                bridge, "wait_for_prompt", return_value=status
+            ), patch.object(
+                bridge, "restore_inference_owner", return_value={}
+            ) as restore:
+                with self.assertRaisesRegex(bridge.SwitchError, "boom"):
+                    bridge.command_run_workflow(workflow_path, timeout_seconds=1)
+            restore.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
